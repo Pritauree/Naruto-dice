@@ -1,149 +1,55 @@
 import { useEffect, useMemo, useState } from "react";
-import confetti from "canvas-confetti";
 import { bleachTiers, defaultBleachTierId } from "@/data/bleachTiers";
+import { useSoloDice } from "@/hooks/useSoloDice";
+import { range, rollDie } from "@/lib/dice";
 
-const BLEACH_ACCENT = "#DC2626";
+export const BLEACH_ACCENT = "#DC2626";
+const MULTI_ROLL_DURATION_MS = 600;
 
 export function useBleachGame() {
-  const [playerName, setPlayerName] = useState("Shinigami");
   const [tierId, setTierId] = useState(defaultBleachTierId);
-  const [position, setPosition] = useState(1);
-  const [isRolling, setIsRolling] = useState(false);
-  const [rollValue, setRollValue] = useState<number | null>(null);
-  const [lastSides, setLastSides] = useState<number>(0);
-  const [customRoll, setCustomRoll] = useState("");
   const [blacklist, setBlacklist] = useState<number[]>([]);
-
-  const [multiCount, setMultiCount] = useState("2");
-  const [multiSides, setMultiSides] = useState("6");
   const [multiResults, setMultiResults] = useState<number[] | null>(null);
   const [isMultiRolling, setIsMultiRolling] = useState(false);
 
-  const tier = useMemo(
-    () => bleachTiers.find((t) => t.id === tierId) ?? bleachTiers[0],
-    [tierId]
-  );
+  const tier = useMemo(() => bleachTiers.find((t) => t.id === tierId) ?? bleachTiers[0], [tierId]);
+  const cells = useMemo(() => range(tier.diceSides), [tier.diceSides]);
+  const availableFaces = useMemo(() => cells.filter((n) => !blacklist.includes(n)), [cells, blacklist]);
 
-  const cells = useMemo(
-    () => Array.from({ length: tier.diceSides }, (_, i) => i + 1),
-    [tier.diceSides]
-  );
-
-  const availableFaces = useMemo(
-    () => cells.filter((n) => !blacklist.includes(n)),
-    [cells, blacklist]
-  );
+  const dice = useSoloDice({ moveSides: tier.diceSides, accent: BLEACH_ACCENT, moveFaces: availableFaces });
 
   useEffect(() => {
-    const savedName = localStorage.getItem("ninjaPlayerName");
-    if (savedName) setPlayerName(savedName);
-  }, []);
-
-  // Chaque palier a sa propre taille de plateau : on repart de zéro en changeant de palier.
-  useEffect(() => {
-    setPosition(1);
-    setRollValue(null);
-    setLastSides(0);
+    dice.reset();
     setBlacklist([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tierId]);
 
-  const handleRoll = (sides: number) => {
-    if (isRolling) return;
-    const isMoveRoll = sides === tier.diceSides;
-    if (isMoveRoll && availableFaces.length === 0) return;
-
-    setIsRolling(true);
-    setLastSides(sides);
-
-    setTimeout(() => {
-      const roll = isMoveRoll
-        ? availableFaces[Math.floor(Math.random() * availableFaces.length)]
-        : Math.floor(Math.random() * sides) + 1;
-
-      setRollValue(roll);
-      setIsRolling(false);
-
-      if (isMoveRoll) {
-        setPosition(roll);
-        if (roll === tier.diceSides) {
-          confetti({
-            particleCount: 150,
-            spread: 70,
-            origin: { y: 0.6 },
-            colors: [BLEACH_ACCENT, "#FFFFFF"],
-          });
-        }
-      }
-    }, 600);
-  };
-
-  const handleCustomRoll = () => {
-    if (isRolling || !customRoll) return;
-    const sides = parseInt(customRoll);
-    if (isNaN(sides) || sides < 1) return;
-
-    setCustomRoll("");
-    handleRoll(sides);
-  };
-
-  const handleMultiRoll = () => {
+  const multiRoll = (count: number, sides: number) => {
     if (isMultiRolling) return;
-    const count = parseInt(multiCount);
-    const sides = parseInt(multiSides);
-    if (isNaN(count) || count < 1 || isNaN(sides) || sides < 1) return;
-
     setIsMultiRolling(true);
     setMultiResults(null);
-
     setTimeout(() => {
-      const results = Array.from(
-        { length: count },
-        () => Math.floor(Math.random() * sides) + 1
-      );
-      setMultiResults(results);
+      setMultiResults(Array.from({ length: count }, () => rollDie(sides)));
       setIsMultiRolling(false);
-    }, 600);
+    }, MULTI_ROLL_DURATION_MS);
   };
 
   const toggleBlacklist = (n: number) => {
-    setBlacklist((prev) =>
-      prev.includes(n) ? prev.filter((v) => v !== n) : [...prev, n]
-    );
-  };
-
-  const resetGame = () => {
-    setPosition(1);
-    setRollValue(null);
-    setLastSides(0);
+    setBlacklist((prev) => (prev.includes(n) ? prev.filter((v) => v !== n) : [...prev, n]));
   };
 
   return {
-    playerName,
+    ...dice,
     tierId,
     setTierId,
     tier,
-    position,
-    isRolling,
-    rollValue,
-    lastSides,
-    customRoll,
-    setCustomRoll,
-    blacklist,
     cells,
+    blacklist,
     availableFaces,
-    multiCount,
-    setMultiCount,
-    multiSides,
-    setMultiSides,
+    toggleBlacklist,
+    clearBlacklist: () => setBlacklist([]),
     multiResults,
     isMultiRolling,
-    handleRoll,
-    handleCustomRoll,
-    handleMultiRoll,
-    toggleBlacklist,
-    setBlacklist,
-    resetGame,
+    multiRoll,
   };
 }
-
-export { BLEACH_ACCENT };

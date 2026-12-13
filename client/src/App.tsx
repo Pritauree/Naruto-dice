@@ -6,6 +6,8 @@ import Home from "@/pages/Home";
 import Game from "@/pages/Game";
 import GameRangS from "@/pages/GameRangS";
 import GameBleach from "@/pages/GameBleach";
+import MultiplayerLobby from "@/pages/MultiplayerLobby";
+import MultiplayerRoom from "@/pages/MultiplayerRoom";
 
 function App() {
   // En production sur GitHub Pages, on a besoin du base path
@@ -21,6 +23,8 @@ function App() {
           <Route path="/game/:id" component={Game} />
           <Route path="/game-rang-s/:id" component={GameRangS} />
           <Route path="/game-bleach/:id" component={GameBleach} />
+          <Route path="/multi" component={MultiplayerLobby} />
+          <Route path="/multi/:code" component={MultiplayerRoom} />
           <Route component={NotFound} />
         </Switch>
       </TooltipProvider>

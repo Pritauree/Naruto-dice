@@ -27,24 +27,22 @@ export function Dice({ value, rolling, color = "#FF6600" }: DiceProps) {
     <div className="relative flex flex-col items-center justify-center p-4">
       <motion.div
         animate={controls}
-        className="w-24 h-24 bg-white rounded-2xl shadow-[0_0_20px_rgba(255,255,255,0.3)] border-4 flex items-center justify-center text-5xl font-black relative overflow-hidden"
+        className="relative flex size-24 items-center justify-center overflow-hidden rounded-2xl border-4 bg-white text-5xl font-black shadow-[0_0_20px_rgba(255,255,255,0.3)]"
         style={{ borderColor: color, color: color }}
       >
-        {/* Speed lines background inside dice */}
-        <div className="absolute inset-0 opacity-10 bg-[repeating-linear-gradient(45deg,transparent,transparent_10px,#000_10px,#000_11px)]" />
+        <div className="absolute inset-0 bg-[repeating-linear-gradient(45deg,transparent,transparent_10px,#000_10px,#000_11px)] opacity-10" />
         
         <span className="relative z-10 font-anime">
           {rolling ? "?" : value ?? "🎲"}
         </span>
       </motion.div>
       
-      {/* Anime impact effect when landing */}
       {!rolling && value && (
         <motion.div
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1.5, opacity: 0 }}
           transition={{ duration: 0.5 }}
-          className="absolute inset-0 border-4 rounded-full"
+          className="absolute inset-0 rounded-full border-4"
           style={{ borderColor: color }}
         />
       )}

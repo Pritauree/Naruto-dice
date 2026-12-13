@@ -1,69 +1,85 @@
-import { BleachHeader } from "@/components/bleach/BleachHeader";
-import { BleachBoard } from "@/components/bleach/BleachBoard";
-import { BleachEventBanner } from "@/components/bleach/BleachEventBanner";
-import { BleachRollPanel } from "@/components/bleach/BleachRollPanel";
-import { BleachMultiRoller } from "@/components/bleach/BleachMultiRoller";
-import { BleachBlacklistPanel } from "@/components/bleach/BleachBlacklistPanel";
-import { useBleachGame, BLEACH_ACCENT } from "@/hooks/useBleachGame";
+import { useLocation } from "wouter";
+import { Swords } from "lucide-react";
+import { GameHeader, PlayerLabel } from "@/components/common/GameHeader";
+import { PageShell, SidebarLayout } from "@/components/common/layout";
+import { NativeSelect } from "@/components/ui/native-select";
+import { SoloBoard } from "@/components/dice/SoloBoard";
+import { EventBanner } from "@/components/dice/EventBanner";
+import { SoloRollArea } from "@/components/dice/SoloRollArea";
+import { MultiDiceRoller } from "@/components/dice/MultiDiceRoller";
+import { BlacklistPanel } from "@/components/dice/BlacklistPanel";
+import { ResetButton } from "@/components/dice/ResetButton";
+import { bleachTiers } from "@/data/bleachTiers";
+import { BLEACH_ACCENT, useBleachGame } from "@/hooks/useBleachGame";
+import { usePlayerName } from "@/hooks/usePlayerName";
 
 export default function GameBleach() {
+  const [, setLocation] = useLocation();
+  const playerName = usePlayerName("Shinigami");
   const game = useBleachGame();
+  const hasAvailableFaces = game.availableFaces.length > 0;
 
   return (
-    <div className="theme-bleach min-h-screen bg-background text-foreground flex flex-col p-4 md:p-8 space-y-8">
-      <BleachHeader
-        playerName={game.playerName}
-        tierId={game.tierId}
-        onTierChange={game.setTierId}
-        isRolling={game.isRolling}
-        onReset={game.resetGame}
+    <PageShell className="theme-bleach">
+      <GameHeader
+        title={<><Swords className="size-8" /> Bleach</>}
+        subtitle={<PlayerLabel label="Shinigami" name={playerName} />}
+        actions={
+          <>
+            <NativeSelect value={game.tierId} onChange={(e) => game.setTierId(e.target.value)} disabled={game.isRolling}>
+              {bleachTiers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label} ({t.diceSides} cases)
+                </option>
+              ))}
+            </NativeSelect>
+            <ResetButton onClick={game.reset} />
+          </>
+        }
+        onBack={() => setLocation("/")}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6">
-        <div className="space-y-8">
-          <BleachBoard cells={game.cells} position={game.position} blacklist={game.blacklist} />
-
-          {game.lastSides === game.tier.diceSides && game.rollValue && !game.isRolling && (
-            <BleachEventBanner
-              rollValue={game.rollValue}
+      <SidebarLayout
+        main={
+          <>
+            <SoloBoard
+              cells={game.cells}
               position={game.position}
-              eventLabel={game.tier.events[game.position]}
+              accent={BLEACH_ACCENT}
+              blacklist={game.blacklist}
+              columnsClassName="grid-cols-5 sm:grid-cols-6 md:grid-cols-8"
             />
-          )}
 
-          <BleachRollPanel
-            rollValue={game.rollValue}
-            isRolling={game.isRolling}
-            diceSides={game.tier.diceSides}
-            hasAvailableFaces={game.availableFaces.length > 0}
-            onRoll={game.handleRoll}
-            customRoll={game.customRoll}
-            onCustomRollChange={game.setCustomRoll}
-            onCustomRollSubmit={game.handleCustomRoll}
-            accentColor={BLEACH_ACCENT}
+            {game.showEvent && (
+              <EventBanner
+                rollValue={game.rollValue!}
+                position={game.position}
+                eventLabel={game.tier.events[game.position]}
+              />
+            )}
+
+            <SoloRollArea
+              rollValue={game.rollValue}
+              isRolling={game.isRolling}
+              accent={BLEACH_ACCENT}
+              moveSides={game.tier.diceSides}
+              moveDisabled={!hasAvailableFaces}
+              moveHint={hasAvailableFaces ? undefined : "Toutes les faces du dé principal sont dans la liste noire."}
+              onRoll={game.roll}
+            >
+              <MultiDiceRoller results={game.multiResults} disabled={game.isMultiRolling} onRoll={game.multiRoll} />
+            </SoloRollArea>
+          </>
+        }
+        sidebar={
+          <BlacklistPanel
+            cells={game.cells}
+            blacklist={game.blacklist}
+            onToggle={game.toggleBlacklist}
+            onClear={game.clearBlacklist}
           />
-
-          <div className="flex justify-center">
-            <BleachMultiRoller
-              count={game.multiCount}
-              onCountChange={game.setMultiCount}
-              sides={game.multiSides}
-              onSidesChange={game.setMultiSides}
-              results={game.multiResults}
-              isRolling={game.isMultiRolling}
-              onRoll={game.handleMultiRoll}
-            />
-          </div>
-        </div>
-
-        <BleachBlacklistPanel
-          cells={game.cells}
-          blacklist={game.blacklist}
-          availableCount={game.availableFaces.length}
-          onToggle={game.toggleBlacklist}
-          onClear={() => game.setBlacklist([])}
-        />
-      </div>
-    </div>
+        }
+      />
+    </PageShell>
   );
 }
