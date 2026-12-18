@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, Crown, Dices, Shuffle, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Crown, Dices, Hourglass, Shuffle, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { HostControls } from "@/components/multiplayer/HostControls";
@@ -38,6 +38,7 @@ export function TurnOrderPanel({ state, myId, isHost, actions }: TurnOrderPanelP
               index={index}
               isLast={index === state.order.length - 1}
               isCurrent={state.currentPlayerId === id}
+              hasRolled={state.currentPlayerId === id && state.turnRolled}
               isMe={id === myId}
               isRoomHost={id === state.hostId}
               showHostButtons={isHost}
@@ -61,13 +62,14 @@ interface PlayerRowProps {
   index: number;
   isLast: boolean;
   isCurrent: boolean;
+  hasRolled: boolean;
   isMe: boolean;
   isRoomHost: boolean;
   showHostButtons: boolean;
   actions: HostActions;
 }
 
-function PlayerRow({ player, index, isLast, isCurrent, isMe, isRoomHost, showHostButtons, actions }: PlayerRowProps) {
+function PlayerRow({ player, index, isLast, isCurrent, hasRolled, isMe, isRoomHost, showHostButtons, actions }: PlayerRowProps) {
   return (
     <li
       className={cn("flex items-center gap-2 rounded-xl border-2 p-2", isCurrent ? "bg-background" : "border-transparent")}
@@ -75,6 +77,11 @@ function PlayerRow({ player, index, isLast, isCurrent, isMe, isRoomHost, showHos
     >
       <span className="w-5 text-center font-bold text-muted-foreground">{index + 1}</span>
       <ColorDot color={player.color} />
+      {isCurrent && (
+        <span title={hasRolled ? "A joué, doit terminer son tour" : "C'est son tour"}>
+          {hasRolled ? <Hourglass className="size-3 text-muted-foreground" /> : <Dices className="size-3" style={{ color: player.color }} />}
+        </span>
+      )}
       <span className={cn("flex-1 truncate font-bold", !player.connected && "opacity-50")}>
         {player.name}
         {isMe && <span className="text-xs font-normal text-muted-foreground"> (toi)</span>}

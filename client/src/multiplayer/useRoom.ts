@@ -33,6 +33,8 @@ export interface RoomState {
   order: string[];
   players: Record<string, Player>;
   currentPlayerId: string | null;
+  /** true quand le joueur courant a déjà lancé son dé de déplacement ce tour-ci. */
+  turnRolled: boolean;
   rolling: { playerId: string; sides: number; count: number } | null;
   lastRoll: RollEntry | null;
   log: RollEntry[];
@@ -42,6 +44,7 @@ export interface RoomState {
 type ClientMsg =
   | { type: "join"; playerId: string; name: string }
   | { type: "roll"; sides: number; count?: number; move?: boolean }
+  | { type: "endTurn" }
   | { type: "setBlacklist"; faces: number[] };
 
 type HostMsg =
@@ -153,6 +156,17 @@ function nextPlayerId(state: RoomState, fromId: string | null): string | null {
   return order[0];
 }
 
+/** Donne la main à un joueur précis et remet le tour à zéro. */
+function setCurrentPlayer(state: RoomState, pid: string | null) {
+  state.currentPlayerId = pid;
+  state.turnRolled = false;
+}
+
+/** Passe au joueur suivant dans l'ordre et remet le tour à zéro. */
+function goToNextPlayer(state: RoomState, fromId: string | null) {
+  setCurrentPlayer(state, nextPlayerId(state, fromId));
+}
+
 export function availableFaces(cellCount: number, blacklist: number[] = []): number[] {
   return Array.from({ length: cellCount }, (_, i) => i + 1).filter((n) => !blacklist.includes(n));
 }
@@ -178,6 +192,7 @@ function newRoomState(code: string, hostId: string, hostName: string): RoomState
       [hostId]: { id: hostId, name: hostName, color: PLAYER_COLORS[0], position: 1, connected: true },
     },
     currentPlayerId: hostId,
+    turnRolled: false,
     rolling: null,
     lastRoll: null,
     log: [],
@@ -239,6 +254,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
       const board = getBoard(s.boardId);
       const isMove = move;
       if (isMove && s.currentPlayerId !== pid) return "Ce n'est pas ton tour";
+      if (isMove && s.turnRolled) return "Tu as déjà avancé : termine ton tour";
       if (isMove && availableFaces(board.sides, player.blacklist).length === 0) {
         return "Toutes les cases sont dans ta liste noire";
       }
@@ -270,7 +286,8 @@ export function useRoom(code: string, playerId: string, playerName: string) {
             entry.to = to;
             entry.reachedEnd = to === board.sides;
             p.position = to;
-            d.currentPlayerId = nextPlayerId(d, pid);
+            // Le tour ne s'arrête pas tout seul : le joueur clique sur « Fin de tour ».
+            d.turnRolled = true;
           }
           d.log = [entry, ...d.log].slice(0, LOG_SIZE);
         });
@@ -278,6 +295,18 @@ export function useRoom(code: string, playerId: string, playerName: string) {
       return null;
     },
     [commit, later],
+  );
+
+  const hostEndTurn = useCallback(
+    (pid: string): string | null => {
+      const s = stateRef.current;
+      if (!s) return "Salon pas prêt";
+      if (s.currentPlayerId !== pid) return "Ce n'est pas ton tour";
+      if (s.rolling) return "Un lancer est déjà en cours";
+      commit((d) => goToNextPlayer(d, pid));
+      return null;
+    },
+    [commit],
   );
 
   const hostSetBlacklist = useCallback(
@@ -317,7 +346,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
           d.players[pid] = { id: pid, name: cleanName, color, position: 1, connected: true };
           d.order.push(pid);
         }
-        if (!d.currentPlayerId || !d.players[d.currentPlayerId]) d.currentPlayerId = d.order[0];
+        if (!d.currentPlayerId || !d.players[d.currentPlayerId]) setCurrentPlayer(d, d.order[0] ?? null);
       });
     },
     [commit],
@@ -332,7 +361,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
       if (stillThere) return;
       commit((d) => {
         if (d.players[pid]) d.players[pid].connected = false;
-        if (d.currentPlayerId === pid && !d.rolling) d.currentPlayerId = nextPlayerId(d, pid);
+        if (d.currentPlayerId === pid && !d.rolling) goToNextPlayer(d, pid);
       });
     },
     [commit],
@@ -350,6 +379,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
         p.connected = p.id === playerId;
       });
       initial.rolling = null;
+      initial.turnRolled = initial.turnRolled === true;
       if (initial.players[playerId]) initial.players[playerId].name = playerName;
       stateRef.current = initial;
       setState(initial);
@@ -374,6 +404,11 @@ export function useRoom(code: string, playerId: string, playerName: string) {
               const pid = connsRef.current.get(conn);
               if (!pid) return;
               const err = hostRoll(pid, Number(msg.sides), msg.count === undefined ? 1 : Number(msg.count), msg.move === true);
+              if (err) conn.send({ type: "error", message: err } satisfies HostMsg);
+            } else if (msg.type === "endTurn") {
+              const pid = connsRef.current.get(conn);
+              if (!pid) return;
+              const err = hostEndTurn(pid);
               if (err) conn.send({ type: "error", message: err } satisfies HostMsg);
             } else if (msg.type === "setBlacklist") {
               const pid = connsRef.current.get(conn);
@@ -499,6 +534,19 @@ export function useRoom(code: string, playerId: string, playerName: string) {
 
   const rollMove = useCallback(() => roll(MOVE_DIE_SIDES, 1, true), [roll]);
 
+  const endTurn = useCallback(() => {
+    if (isHost) {
+      const err = hostEndTurn(playerId);
+      if (err) {
+        setError(err);
+        later(() => setError(null), 2500);
+      }
+    } else {
+      const conn = hostConnRef.current;
+      if (conn?.open) conn.send({ type: "endTurn" } satisfies ClientMsg);
+    }
+  }, [isHost, hostEndTurn, playerId, later]);
+
   const setMyBlacklist = useCallback(
     (faces: number[]) => {
       if (isHost) {
@@ -526,17 +574,17 @@ export function useRoom(code: string, playerId: string, playerName: string) {
           const j = Math.floor(Math.random() * (i + 1));
           [d.order[i], d.order[j]] = [d.order[j], d.order[i]];
         }
-        d.currentPlayerId = d.order[0] ?? null;
+        setCurrentPlayer(d, d.order[0] ?? null);
       });
     },
     setCurrent(pid: string) {
       commit((d) => {
-        if (d.players[pid] && !d.rolling) d.currentPlayerId = pid;
+        if (d.players[pid] && !d.rolling) setCurrentPlayer(d, pid);
       });
     },
     skip() {
       commit((d) => {
-        if (!d.rolling) d.currentPlayerId = nextPlayerId(d, d.currentPlayerId);
+        if (!d.rolling) goToNextPlayer(d, d.currentPlayerId);
       });
     },
     remove(pid: string) {
@@ -552,7 +600,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
         const wasCurrent = d.currentPlayerId === pid;
         const idx = d.order.indexOf(pid);
         d.order = d.order.filter((id) => id !== pid);
-        if (wasCurrent) d.currentPlayerId = d.order.length ? d.order[idx % d.order.length] : null;
+        if (wasCurrent) setCurrentPlayer(d, d.order.length ? d.order[idx % d.order.length] : null);
       });
     },
     setBoard(boardId: string) {
@@ -564,7 +612,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
           p.blacklist = [];
         });
         d.lastRoll = null;
-        d.currentPlayerId = d.order[0] ?? null;
+        setCurrentPlayer(d, d.order[0] ?? null);
       });
     },
     reset() {
@@ -573,12 +621,12 @@ export function useRoom(code: string, playerId: string, playerName: string) {
         Object.values(d.players).forEach((p) => (p.position = 1));
         d.lastRoll = null;
         d.log = [];
-        d.currentPlayerId = d.order[0] ?? null;
+        setCurrentPlayer(d, d.order[0] ?? null);
       });
     },
   };
 
-  return { state, status, error, isHost, roll, rollMove, setMyBlacklist, hostActions };
+  return { state, status, error, isHost, roll, rollMove, endTurn, setMyBlacklist, hostActions };
 }
 
 export type HostActions = ReturnType<typeof useRoom>["hostActions"];

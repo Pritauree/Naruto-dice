@@ -39,7 +39,7 @@ interface RoomProps {
 
 function Room({ code, playerId, playerName }: RoomProps) {
   const [, setLocation] = useLocation();
-  const { state, status, error, isHost, roll, rollMove, setMyBlacklist, hostActions } = useRoom(code, playerId, playerName);
+  const { state, status, error, isHost, roll, rollMove, endTurn, setMyBlacklist, hostActions } = useRoom(code, playerId, playerName);
   useRollConfetti(state?.lastRoll);
 
   const leave = () => setLocation("/multi");
@@ -80,13 +80,14 @@ function Room({ code, playerId, playerName }: RoomProps) {
             <SharedBoard state={state} myId={playerId} myBlacklist={myBlacklist} />
 
             <div className="grid gap-4 md:grid-cols-2">
-              <TurnBanner current={current} isMyTurn={isMyTurn} />
+              <TurnBanner current={current} isMyTurn={isMyTurn} turnRolled={state.turnRolled} />
               <LastRollBanner rolling={state.rolling} roller={roller} lastRoll={state.lastRoll} events={board.events} />
             </div>
 
             <RollPanel
               moveSides={MOVE_DIE_SIDES}
               isMyTurn={isMyTurn}
+              turnRolled={state.turnRolled}
               hasAvailableFaces={hasActiveCells}
               canAct={status === "connected" && !!me}
               isRolling={!!state.rolling}
@@ -95,6 +96,7 @@ function Room({ code, playerId, playerName }: RoomProps) {
               myId={playerId}
               onRoll={roll}
               onMoveRoll={rollMove}
+              onEndTurn={endTurn}
             />
           </>
         }
