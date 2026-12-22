@@ -84,6 +84,43 @@ export const bleachTiers: BleachTier[] = [
       10: "Raids"
     },
   },
+  {
+    id: "lieutenant",
+    label: "Lieutenant",
+    diceSides: 11,
+    events: {
+      1: "Combat",
+      2: "Combat dangereux",
+      3: "Entraînement",
+      4: "Rencontre",
+      5: "Shop",
+      6: "Croisement",
+      7: "Mission",
+      8: "Maîtrise Zanpakuto",
+      9: "Entraînement Hollow",
+      10: "Raids",
+      11: "Patrouille"
+    },
+  },
+  {
+    id: "faible-capitaine",
+    label: "Faible capitaine",
+    diceSides: 12,
+    events: {
+      1: "Combat",
+      2: "Combat dangereux",
+      3: "Entraînement",
+      4: "Rencontre",
+      5: "Shop",
+      6: "Croisement",
+      7: "Mission",
+      8: "Maîtrise Zanpakuto",
+      9: "Entraînement Hollow",
+      10: "Raids",
+      11: "Patrouille",
+      12: "Combat aléatoire"
+    },
+  },
 ];
 
 export const defaultBleachTierId = bleachTiers[0].id;
