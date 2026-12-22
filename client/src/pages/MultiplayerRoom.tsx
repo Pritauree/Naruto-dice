@@ -15,6 +15,8 @@ import { LastRollBanner } from "@/components/multiplayer/LastRollBanner";
 import { RollPanel } from "@/components/multiplayer/RollPanel";
 import { TurnOrderPanel } from "@/components/multiplayer/TurnOrderPanel";
 import { RollLog } from "@/components/multiplayer/RollLog";
+import { CombatView } from "@/components/multiplayer/CombatView";
+import { SpeedPanel } from "@/components/multiplayer/SpeedPanel";
 import { BlacklistPanel } from "@/components/dice/BlacklistPanel";
 import { Banner, PageShell, SidebarLayout } from "@/components/common/layout";
 import { range } from "@/lib/dice";
@@ -39,7 +41,7 @@ interface RoomProps {
 
 function Room({ code, playerId, playerName }: RoomProps) {
   const [, setLocation] = useLocation();
-  const { state, status, error, isHost, roll, rollMove, endTurn, setMyBlacklist, hostActions } = useRoom(code, playerId, playerName);
+  const { state, status, error, isHost, roll, rollMove, endTurn, setMyBlacklist, setMySpeed, setMyBuff, hostActions } = useRoom(code, playerId, playerName);
   useRollConfetti(state?.lastRoll);
 
   const leave = () => setLocation("/multi");
@@ -74,46 +76,58 @@ function Room({ code, playerId, playerName }: RoomProps) {
 
       {error && <ErrorBanner message={error} />}
 
-      <SidebarLayout
-        main={
-          <>
-            <SharedBoard state={state} myId={playerId} myBlacklist={myBlacklist} />
+      {state.combat?.active ? (
+        <CombatView
+          state={state}
+          myId={playerId}
+          isHost={isHost}
+          actions={hostActions}
+          onSetMySpeed={setMySpeed}
+          onSetMyBuff={setMyBuff}
+        />
+      ) : (
+        <SidebarLayout
+          main={
+            <>
+              <SharedBoard state={state} myId={playerId} myBlacklist={myBlacklist} />
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <TurnBanner current={current} isMyTurn={isMyTurn} turnRolled={state.turnRolled} />
-              <LastRollBanner rolling={state.rolling} roller={roller} lastRoll={state.lastRoll} events={board.events} />
-            </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <TurnBanner current={current} isMyTurn={isMyTurn} turnRolled={state.turnRolled} />
+                <LastRollBanner rolling={state.rolling} roller={roller} lastRoll={state.lastRoll} events={board.events} />
+              </div>
 
-            <RollPanel
-              moveSides={MOVE_DIE_SIDES}
-              isMyTurn={isMyTurn}
-              turnRolled={state.turnRolled}
-              hasAvailableFaces={hasActiveCells}
-              canAct={status === "connected" && !!me}
-              isRolling={!!state.rolling}
-              diceColor={roller?.color ?? state.lastRoll?.color}
-              lastRoll={state.lastRoll}
-              myId={playerId}
-              onRoll={roll}
-              onMoveRoll={rollMove}
-              onEndTurn={endTurn}
-            />
-          </>
-        }
-        sidebar={
-          <>
-            <TurnOrderPanel state={state} myId={playerId} isHost={isHost} actions={hostActions} />
-            <BlacklistPanel
-              cells={cells}
-              blacklist={myBlacklist}
-              onToggle={toggleBlacklist}
-              onClear={() => setMyBlacklist([])}
-              description="Les cases exclues sont sautées quand tu avances : elles ne comptent pas dans tes pas. Les autres joueurs ne sont pas concernés."
-            />
-            <RollLog log={state.log} events={board.events} />
-          </>
-        }
-      />
+              <RollPanel
+                moveSides={MOVE_DIE_SIDES}
+                isMyTurn={isMyTurn}
+                turnRolled={state.turnRolled}
+                hasAvailableFaces={hasActiveCells}
+                canAct={status === "connected" && !!me}
+                isRolling={!!state.rolling}
+                diceColor={roller?.color ?? state.lastRoll?.color}
+                lastRoll={state.lastRoll}
+                myId={playerId}
+                onRoll={roll}
+                onMoveRoll={rollMove}
+                onEndTurn={endTurn}
+              />
+            </>
+          }
+          sidebar={
+            <>
+              <TurnOrderPanel state={state} myId={playerId} isHost={isHost} actions={hostActions} />
+              <BlacklistPanel
+                cells={cells}
+                blacklist={myBlacklist}
+                onToggle={toggleBlacklist}
+                onClear={() => setMyBlacklist([])}
+                description="Les cases exclues sont sautées quand tu avances : elles ne comptent pas dans tes pas. Les autres joueurs ne sont pas concernés."
+              />
+              {me && <SpeedPanel speed={me.speed} onChange={setMySpeed} disabled={status !== "connected"} />}
+              <RollLog log={state.log} events={board.events} />
+            </>
+          }
+        />
+      )}
     </PageShell>
   );
 }

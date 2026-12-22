@@ -1,4 +1,4 @@
-import { SkipForward } from "lucide-react";
+import { SkipForward, Swords } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PanelHint } from "@/components/common/layout";
@@ -34,6 +34,9 @@ export function HostControls({ boardId, locked, actions }: HostControlsProps) {
         </Button>
         <ResetButton onClick={actions.reset} disabled={locked} />
       </div>
+      <Button variant="outline" size="sm" className="w-full" onClick={actions.startCombat}>
+        <Swords /> Lancer un combat
+      </Button>
       <PanelHint>Tu es l'hôte : garde cette page ouverte, sinon la partie s'arrête pour les autres.</PanelHint>
     </div>
   );

@@ -90,6 +90,10 @@ function PlayerRow({ player, index, isLast, isCurrent, hasRolled, isMe, isRoomHo
       {!player.connected && <WifiOff className="size-3 text-muted-foreground" />}
       <span className="whitespace-nowrap text-xs text-muted-foreground">case {player.position}</span>
 
+      <span className="whitespace-nowrap text-xs text-muted-foreground" title="Vitesse">
+        vit. {player.speed}
+      </span>
+
       {showHostButtons && (
         <div className="flex">
           <IconButton title="Monter" disabled={index === 0} onClick={() => actions.move(player.id, -1)}>

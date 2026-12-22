@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Peer, { type DataConnection, type PeerOptions } from "peerjs";
 import { defaultBoardId, getBoard } from "@/data/boards";
+import {
+  clampSpeed,
+  createCombatState,
+  createEnemyCombatant,
+  createPlayerCombatant,
+  setCombatantBuff,
+  simulateOneStep,
+  type CombatState,
+} from "@/multiplayer/combat";
 
 export interface Player {
   id: string;
@@ -9,6 +18,7 @@ export interface Player {
   position: number;
   connected: boolean;
   blacklist?: number[];
+  speed: number;
 }
 
 export interface RollEntry {
@@ -38,6 +48,7 @@ export interface RoomState {
   rolling: { playerId: string; sides: number; count: number } | null;
   lastRoll: RollEntry | null;
   log: RollEntry[];
+  combat: CombatState | null;
   version: number;
 }
 
@@ -45,7 +56,9 @@ type ClientMsg =
   | { type: "join"; playerId: string; name: string }
   | { type: "roll"; sides: number; count?: number; move?: boolean }
   | { type: "endTurn" }
-  | { type: "setBlacklist"; faces: number[] };
+  | { type: "setBlacklist"; faces: number[] }
+  | { type: "setSpeed"; speed: number }
+  | { type: "setBuff"; buff: number };
 
 type HostMsg =
   | { type: "state"; state: RoomState }
@@ -189,13 +202,14 @@ function newRoomState(code: string, hostId: string, hostName: string): RoomState
     boardId: defaultBoardId,
     order: [hostId],
     players: {
-      [hostId]: { id: hostId, name: hostName, color: PLAYER_COLORS[0], position: 1, connected: true },
+      [hostId]: { id: hostId, name: hostName, color: PLAYER_COLORS[0], position: 1, connected: true, speed: 0 },
     },
     currentPlayerId: hostId,
     turnRolled: false,
     rolling: null,
     lastRoll: null,
     log: [],
+    combat: null,
     version: 1,
   };
 }
@@ -323,6 +337,29 @@ export function useRoom(code: string, playerId: string, playerName: string) {
     [commit],
   );
 
+  const hostSetSpeed = useCallback(
+    (pid: string, speedRaw: number) => {
+      commit((d) => {
+        const p = d.players[pid];
+        if (!p) return;
+        const speed = clampSpeed(speedRaw);
+        p.speed = speed;
+        const combatant = d.combat?.combatants.find((c) => c.id === pid);
+        if (combatant) combatant.speed = speed;
+      });
+    },
+    [commit],
+  );
+
+  const hostSetBuff = useCallback(
+    (combatantId: string, buffRaw: number) => {
+      commit((d) => {
+        if (d.combat) setCombatantBuff(d.combat, combatantId, buffRaw);
+      });
+    },
+    [commit],
+  );
+
   const hostJoin = useCallback(
     (conn: DataConnection, pid: string, name: string) => {
       connsRef.current.forEach((other, c) => {
@@ -343,7 +380,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
           const color =
             PLAYER_COLORS.find((c) => !used.has(c)) ??
             PLAYER_COLORS[Object.keys(d.players).length % PLAYER_COLORS.length];
-          d.players[pid] = { id: pid, name: cleanName, color, position: 1, connected: true };
+          d.players[pid] = { id: pid, name: cleanName, color, position: 1, connected: true, speed: 0 };
           d.order.push(pid);
         }
         if (!d.currentPlayerId || !d.players[d.currentPlayerId]) setCurrentPlayer(d, d.order[0] ?? null);
@@ -377,9 +414,15 @@ export function useRoom(code: string, playerId: string, playerName: string) {
       const initial = saved ?? newRoomState(code, playerId, playerName);
       Object.values(initial.players).forEach((p) => {
         p.connected = p.id === playerId;
+        if (typeof p.speed !== "number" || !Number.isFinite(p.speed)) p.speed = 0;
       });
       initial.rolling = null;
       initial.turnRolled = initial.turnRolled === true;
+      if (!initial.combat) initial.combat = null;
+      initial.combat?.combatants.forEach((c) => {
+        if (typeof c.buff !== "number") c.buff = 0;
+        if (c.pendingBuff === undefined) c.pendingBuff = null;
+      });
       if (initial.players[playerId]) initial.players[playerId].name = playerName;
       stateRef.current = initial;
       setState(initial);
@@ -413,6 +456,12 @@ export function useRoom(code: string, playerId: string, playerName: string) {
             } else if (msg.type === "setBlacklist") {
               const pid = connsRef.current.get(conn);
               if (pid) hostSetBlacklist(pid, msg.faces);
+            } else if (msg.type === "setSpeed") {
+              const pid = connsRef.current.get(conn);
+              if (pid) hostSetSpeed(pid, Number(msg.speed));
+            } else if (msg.type === "setBuff") {
+              const pid = connsRef.current.get(conn);
+              if (pid) hostSetBuff(pid, Number(msg.buff));
             }
           });
           conn.on("close", () => hostDisconnect(conn));
@@ -559,6 +608,30 @@ export function useRoom(code: string, playerId: string, playerName: string) {
     [isHost, hostSetBlacklist, playerId],
   );
 
+  const setMySpeed = useCallback(
+    (speed: number) => {
+      if (isHost) {
+        hostSetSpeed(playerId, speed);
+      } else {
+        const conn = hostConnRef.current;
+        if (conn?.open) conn.send({ type: "setSpeed", speed } satisfies ClientMsg);
+      }
+    },
+    [isHost, hostSetSpeed, playerId],
+  );
+
+  const setMyBuff = useCallback(
+    (buff: number) => {
+      if (isHost) {
+        hostSetBuff(playerId, buff);
+      } else {
+        const conn = hostConnRef.current;
+        if (conn?.open) conn.send({ type: "setBuff", buff } satisfies ClientMsg);
+      }
+    },
+    [isHost, hostSetBuff, playerId],
+  );
+
   const hostActions = {
     move(pid: string, dir: -1 | 1) {
       commit((d) => {
@@ -601,6 +674,7 @@ export function useRoom(code: string, playerId: string, playerName: string) {
         const idx = d.order.indexOf(pid);
         d.order = d.order.filter((id) => id !== pid);
         if (wasCurrent) setCurrentPlayer(d, d.order.length ? d.order[idx % d.order.length] : null);
+        if (d.combat) d.combat.combatants = d.combat.combatants.filter((c) => c.id !== pid);
       });
     },
     setBoard(boardId: string) {
@@ -624,9 +698,64 @@ export function useRoom(code: string, playerId: string, playerName: string) {
         setCurrentPlayer(d, d.order[0] ?? null);
       });
     },
+    startCombat() {
+      commit((d) => {
+        d.combat = createCombatState(Object.values(d.players));
+      });
+    },
+    endCombat() {
+      commit((d) => {
+        d.combat = null;
+      });
+    },
+    addEnemy(name: string, speed: number) {
+      commit((d) => {
+        if (!d.combat) return;
+        d.combat.combatants.push(createEnemyCombatant(name, speed));
+      });
+    },
+    addPlayerToCombat(pid: string) {
+      commit((d) => {
+        if (!d.combat) return;
+        const p = d.players[pid];
+        if (!p || d.combat.combatants.some((c) => c.id === pid)) return;
+        d.combat.combatants.push(createPlayerCombatant(p));
+      });
+    },
+    removeCombatant(id: string) {
+      commit((d) => {
+        if (!d.combat) return;
+        d.combat.combatants = d.combat.combatants.filter((c) => c.id !== id);
+      });
+    },
+    setCombatantSpeed(id: string, speed: number) {
+      commit((d) => {
+        const c = d.combat?.combatants.find((x) => x.id === id);
+        if (c) c.speed = clampSpeed(speed);
+        const p = d.players[id];
+        if (p && c?.kind === "player") p.speed = c.speed;
+      });
+    },
+    setCombatantBuff(id: string, buff: number) {
+      hostSetBuff(id, buff);
+    },
+    nextCombatTurn() {
+      commit((d) => {
+        if (!d.combat || !d.combat.active) return;
+        const winnerId = simulateOneStep(d.combat.combatants);
+        if (!winnerId) return;
+        const winner = d.combat.combatants.find((c) => c.id === winnerId);
+        d.combat.turnCount += 1;
+        d.combat.currentId = winnerId;
+        d.combat.history = [
+          { combatantId: winnerId, name: winner?.name ?? "?", turn: d.combat.turnCount },
+          ...d.combat.history,
+        ].slice(0, 20);
+      });
+    },
   };
 
-  return { state, status, error, isHost, roll, rollMove, endTurn, setMyBlacklist, hostActions };
+  return { state, status, error, isHost, roll, rollMove, endTurn, setMyBlacklist, setMySpeed, setMyBuff, hostActions };
 }
 
 export type HostActions = ReturnType<typeof useRoom>["hostActions"];
